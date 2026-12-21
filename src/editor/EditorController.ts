@@ -206,8 +206,26 @@ export class EditorController {
     return this.currentFile;
   }
 
-  onChange(callback: (content: string) => void): void {
+  renameEditorFile(oldPath: string, newPath: string): void {
+    const cached = this.fileStates.get(oldPath);
+    if (cached) {
+      this.fileStates.delete(oldPath);
+      this.fileStates.set(newPath, cached);
+    }
+    if (this.currentFile === oldPath) this.currentFile = newPath;
+  }
+
+  removeEditorFile(path: string): void {
+    this.fileStates.delete(path);
+    if (this.currentFile === path) this.currentFile = null;
+  }
+
+  onChange(callback: (content: string) => void): () => void {
     this.onChangeCallbacks.push(callback);
+    return () => {
+      const index = this.onChangeCallbacks.indexOf(callback);
+      if (index >= 0) this.onChangeCallbacks.splice(index, 1);
+    };
   }
 
   focus(): void {

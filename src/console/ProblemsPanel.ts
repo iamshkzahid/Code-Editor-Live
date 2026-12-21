@@ -1,5 +1,7 @@
 /**
  * Problems Panel — DiagnosticEngine-integrated debugging surface (Phase 5B).
+ * Phase 4 addition: explicit resolution confirmation when a diagnostic clears
+ * after a user edit + rebuild, so recovery status reflects genuine state.
  */
 import type { DiagnosticEngine, DiagnosticRecord } from '../core/DiagnosticEngine';
 import type { EditorController } from '../editor/EditorController';
@@ -31,6 +33,10 @@ export class ProblemsPanel {
   private orderedIds: string[] = [];
   private focusIndex = -1;
   private expandedIds = new Set<string>();
+  private resolvedIds = new Set<string>();
+  private previousIds = new Set<string>();
+  /** Tracks whether the last engine tick had any visible diagnostics. */
+  private hadVisibleProblems = false;
   private disposed = false;
   private renderGeneration = 0;
   private keyHandler: (e: KeyboardEvent) => void;
@@ -79,6 +85,7 @@ export class ProblemsPanel {
     document.addEventListener('keydown', this.keyHandler);
 
     this.engineUnsubscribe = engine.subscribe(() => {
+      this.revealProblemsIfNeeded();
       this.requestRender();
     });
 
@@ -87,6 +94,24 @@ export class ProblemsPanel {
     });
 
     void this.render();
+  }
+
+  /**
+   * Product differentiation: when diagnostics go from none → some, open the
+   * Problems panel so beginners see guided recovery without hunting for it.
+   * Does not steal editor focus — only switches the panel tab/visibility.
+   */
+  private revealProblemsIfNeeded(): void {
+    if (this.disposed) return;
+    const visible = this.getVisibleRecords();
+    const hasProblems = visible.length > 0;
+    if (hasProblems && !this.hadVisibleProblems) {
+      const state = this.store.getState();
+      if (!state.panelVisible || state.panelTab !== 'problems') {
+        state.setPanelTab('problems');
+      }
+    }
+    this.hadVisibleProblems = hasProblems;
   }
 
   private requestRender(): void {
@@ -124,7 +149,17 @@ export class ProblemsPanel {
     const records = this.getVisibleRecords();
     this.orderedIds = records.map((r) => r.id);
 
-    if (records.length === 0) {
+    const currentIds = new Set(this.orderedIds);
+    const resolvedBatch: string[] = [];
+    for (const previousId of this.previousIds) {
+      if (!currentIds.has(previousId)) {
+        resolvedBatch.push(previousId);
+        this.resolvedIds.add(previousId);
+      }
+    }
+    this.previousIds = currentIds;
+
+    if (records.length === 0 && resolvedBatch.length === 0) {
       this.list.replaceChildren();
       this.status.textContent = IdentityVoice.emptyState('problems');
       this.status.hidden = false;
@@ -155,14 +190,26 @@ export class ProblemsPanel {
         groupList.appendChild(this.renderProblemCard(record));
       }
 
-      groupEl.appendChild(groupList);
+      for (const resolvedId of resolvedBatch) {
+        if (generation !== this.renderGeneration || this.disposed) return;
+        const record = this.engine.getById(resolvedId);
+        if (record) groupList.appendChild(this.renderResolvedCard(record));
+      }
 
+      groupEl.appendChild(groupList);
       fragment.appendChild(groupEl);
     }
 
     if (generation !== this.renderGeneration || this.disposed) return;
     this.list.replaceChildren(fragment);
     this.applyFocusRing();
+
+    void Promise.resolve().then(() => {
+      if (this.disposed || this.renderGeneration !== generation) return;
+      for (const id of resolvedBatch) this.resolvedIds.delete(id);
+      if (this.resolvedIds.size === 0) return;
+      void this.render();
+    });
   }
 
   private renderProblemCard(record: DiagnosticRecord): HTMLElement {
@@ -247,7 +294,77 @@ export class ProblemsPanel {
     technical.textContent = techLines.join('\n\n');
     technical.setAttribute('aria-label', 'Technical diagnostic detail');
 
-    card.append(severity, headline, explanation, why, location, actions, technical);
+    const recovery = document.createElement('div');
+    recovery.className = 'problem-recovery';
+    const recoveryHeading = document.createElement('p');
+    recoveryHeading.className = 'problem-recovery-heading';
+    recoveryHeading.id = `problem-recovery-heading-${record.id}`;
+    recoveryHeading.textContent = 'To recover';
+    const recoveryList = document.createElement('ol');
+    recoveryList.className = 'problem-recovery-steps';
+    recoveryList.setAttribute('aria-labelledby', recoveryHeading.id);
+    for (const step of explained.recoverySteps) {
+      const item = document.createElement('li');
+      item.textContent = step;
+      recoveryList.appendChild(item);
+    }
+    recovery.append(recoveryHeading, recoveryList);
+
+    card.append(severity, headline, explanation, why, location, recovery, actions, technical);
+    return card;
+  }
+
+  private renderResolvedCard(record: DiagnosticRecord): HTMLElement {
+    const explained = explainDiagnostic(record);
+    const card = document.createElement('div');
+    card.className = 'problem-card problem-card-resolved';
+    card.setAttribute('role', 'listitem');
+    card.dataset.id = record.id;
+    card.tabIndex = 0;
+    card.setAttribute('aria-labelledby', `problem-headline-resolved-${record.id}`);
+    card.setAttribute('aria-label', `Resolved: ${explained.headline}`);
+
+    const severity = document.createElement('span');
+    severity.className = 'problem-severity problem-severity-resolved';
+    severity.textContent = 'Resolved';
+    severity.setAttribute('aria-hidden', 'true');
+
+    const headline = document.createElement('p');
+    headline.className = 'problem-headline';
+    headline.id = `problem-headline-resolved-${record.id}`;
+    headline.setAttribute('role', 'heading');
+    headline.setAttribute('aria-level', '4');
+    headline.textContent = resolvedHeadline(explained, record);
+
+    const location = document.createElement('p');
+    location.className = 'problem-location';
+    const locParts = [record.file, record.line, record.col].filter((v) => v != null).join(':');
+    location.textContent = locParts ? `Location: ${locParts}` : 'Location: not available';
+
+    const actions = document.createElement('div');
+    actions.className = 'problem-actions';
+
+    const openAgain = document.createElement('button');
+    openAgain.type = 'button';
+    openAgain.className = 'problem-action-secondary';
+    openAgain.textContent = 'Open again';
+    openAgain.dataset.action = 'open';
+    openAgain.dataset.id = record.id;
+
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'problem-action-secondary';
+    dismiss.textContent = 'Dismiss';
+    dismiss.dataset.action = 'dismiss';
+    dismiss.dataset.id = record.id;
+
+    actions.append(openAgain, dismiss);
+
+    const confirmation = document.createElement('p');
+    confirmation.className = 'problem-resolution-confirmation';
+    confirmation.textContent = 'This problem no longer appears in the latest build.';
+
+    card.append(severity, headline, location, confirmation, actions);
     return card;
   }
 
@@ -399,4 +516,9 @@ export class ProblemsPanel {
     document.removeEventListener('keydown', this.keyHandler);
     this.root.replaceChildren();
   }
+}
+
+function resolvedHeadline(explained: { headline: string }, record: DiagnosticRecord): string {
+  const loc = [record.file, record.line, record.col].filter((v) => v != null).join(':');
+  return loc ? `${explained.headline} · ${loc}` : explained.headline;
 }

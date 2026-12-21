@@ -193,31 +193,53 @@ html, body {
 }
 #tab-bar::-webkit-scrollbar { height: 0; }
 
+/* A tab unit = tab button + its close button as siblings. The unit
+   carries the visual frame (background, active top border, right
+   separator) so the pair reads as one tab; the inner .tab button is
+   transparent and only lays out icon + label + dirty slot. Interactive
+   controls are never nested. */
+.tab-unit {
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  background: transparent;
+  border-top: 2px solid transparent;
+  border-right: 1px solid var(--border-muted);
+  transition: background var(--transition-fast);
+}
+.tab-unit:hover { background: var(--surface-hover); }
+.tab-unit.active { background: var(--surface-3); border-top-color: var(--accent); }
+.tab-unit:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
+
 .tab {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: 0 var(--sp-3);
+  padding: 0 0 0 var(--sp-3);
   min-width: 0;
-  max-width: 200px;
+  flex: 1 1 auto;
+  font: inherit;
   font-size: 12px;
+  text-align: left;
   color: var(--text-secondary);
   background: transparent;
   border: none;
-  border-top: 2px solid transparent;
-  border-right: 1px solid var(--border-muted);
   cursor: pointer;
   white-space: nowrap;
-  transition: color var(--transition-fast), background var(--transition-fast);
+  transition: color var(--transition-fast);
 }
-.tab:hover { background: var(--surface-hover); color: var(--text-primary); }
-.tab.active {
-  color: var(--text-primary);
-  background: var(--surface-3);
-  border-top-color: var(--accent);
-}
+.tab:hover { color: var(--text-primary); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tab.active { color: var(--text-primary); }
 .tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
-.tab-label { overflow: hidden; text-overflow: ellipsis; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
+/* End slot: the dirty dot lives inside the tab (where it is announced via
+   aria-label); the close button is a sibling that appears over this zone
+   on hover/focus. Saved state is never misrepresented — the dot is
+   replaced visually, not hidden from assistive tech. */
+.tab-end { width: 22px; height: 22px; flex: 0 0 22px; display: flex; align-items: center; justify-content: center; }
 .tab-dirty {
   width: 8px;
   height: 8px;
@@ -226,20 +248,32 @@ html, body {
   flex-shrink: 0;
 }
 .tab-close {
-  width: 18px;
-  height: 18px;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  /* overlap the dirty slot: pull left over the tab-end zone, keep a
+     small right margin so the unit keeps its trailing padding */
+  margin: 0 var(--sp-2) 0 -22px;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: none;
+  background: none;
   border-radius: var(--radius-md);
+  padding: 0;
   opacity: 0;
   transition: opacity var(--transition-fast), background var(--transition-fast);
   font-size: 14px;
+  line-height: 1;
   color: var(--text-tertiary);
+  cursor: pointer;
   flex-shrink: 0;
 }
-.tab:hover .tab-close { opacity: 1; }
+.tab-unit:hover .tab-close, .tab-unit:focus-within .tab-close { opacity: 1; }
+.tab-unit:hover .tab-dirty, .tab-unit:focus-within .tab-dirty { opacity: 0; }
 .tab-close:hover { background: var(--surface-active); color: var(--text-primary); }
+.tab-close:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+#tab-bar:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
 
 /* Editor + Preview Split */
 #editor-preview-split {
@@ -318,8 +352,57 @@ html, body {
 }
 .browser-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
 .browser-btn svg { width: 14px; height: 14px; }
+/* Segmented viewport control (Phase 2 P2-B): one bordered track, the active
+   segment raised — distinguishable by fill + colour, never colour alone. */
+.viewport-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+.viewport-group .viewport-btn { border-radius: var(--radius-pill); }
+.viewport-group .viewport-btn.active {
+  background: var(--surface-active);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
 .viewport-btn { font-size: 10px; padding: 2px 6px; }
 .viewport-btn.active { color: var(--accent); }
+
+/* Mobile/tablet surface switch (Phase 2 §9): visible only at <=860px, where
+   the split becomes single-surface and this chooses which surface shows. */
+.surface-switch {
+  display: none;
+  margin-left: auto;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+.surface-btn {
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  font: 500 11px/1 var(--font-ui);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.surface-btn:hover { color: var(--text-primary); }
+.surface-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.surface-btn.active {
+  background: var(--surface-active);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
 
 .preview-state-banner {
   flex-shrink: 0;
@@ -354,15 +437,32 @@ html, body {
   min-height: 0;
   overflow: hidden;
 }
-#panel.collapsed { height: 0 !important; border-top: none; overflow: hidden; }
+/* Collapsed = tab strip only. Height 0 hid the tabs under the status bar
+   and made Problems/Console unreachable by pointer (P1). Keep a 32px strip
+   so setPanelTab() can reopen the panel from a visible, clickable control. */
+#panel.collapsed {
+  height: 32px !important;
+  min-height: 32px;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+}
+#panel.collapsed .panel-content { display: none; }
 
+/* Panel header: tablist (only role=tab children) + actions as siblings.
+   The tablist may contain ONLY tab elements — putting the clear/close
+   buttons inside it is an aria-required-children violation. */
+.panel-header {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border-muted);
+  flex-shrink: 0;
+}
 .panel-tabs {
   height: 32px;
   display: flex;
   align-items: stretch;
   padding: 0 var(--sp-2);
   gap: var(--sp-1);
-  border-bottom: 1px solid var(--border-muted);
   flex-shrink: 0;
 }
 .panel-tab {
@@ -380,6 +480,7 @@ html, body {
   transition: color var(--transition-fast);
 }
 .panel-tab:hover { color: var(--text-secondary); }
+.panel-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .panel-tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
 .panel-tab-badge {
   font-size: 10px;
@@ -434,6 +535,13 @@ html, body {
 .log-message { color: var(--text-primary); word-break: break-word; flex: 1; }
 .log-message.error { color: var(--error); }
 .log-message.warn { color: var(--warning); }
+.console-empty {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-2);
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
 
 /* ── Status Bar ── */
 #status-bar {
@@ -460,6 +568,21 @@ html, body {
   height: 100%;
 }
 .status-item:hover { background: var(--surface-hover); }
+.status-insight { min-width: 0; max-width: min(42vw, 520px); color: var(--text-secondary); opacity: 1; transition: opacity var(--transition-fast); }
+.status-insight[hidden] { display: none; }
+.status-insight [data-insight-message] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-dismiss {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+}
+.status-dismiss:hover, .status-dismiss:focus-visible { color: var(--text-primary); }
 .status-dot {
   width: 8px;
   height: 8px;
@@ -469,6 +592,10 @@ html, body {
 .status-dot.ready { background: var(--success); }
 .status-dot.compiling { background: var(--warning); animation: pulse-dot 2s ease-in-out infinite; }
 .status-dot.error { background: var(--error); }
+#status-bar .status-item[data-state="saving"] { color: var(--warning); }
+#status-bar .status-item[data-state="saved"] { color: var(--success); }
+#status-bar .status-item[data-state="failed"] { color: var(--error); font-weight: 500; }
+#preview-state-status[data-preview-mode="last_working"] { color: var(--warning); }
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
@@ -546,6 +673,7 @@ html, body {
   outline: none;
 }
 .palette-input::placeholder { color: var(--text-tertiary); }
+#search-input::placeholder { color: var(--text-secondary); }
 .palette-results {
   flex: 1;
   overflow-y: auto;
@@ -571,28 +699,41 @@ html, body {
   border: 1px solid var(--border);
 }
 
-/* ── File Tree ── */
-.file-tree { list-style: none; padding: var(--sp-1) 0; }
-.tree-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-3);
-  padding-left: var(--sp-4);
-  cursor: pointer;
+/* Local memory is inspectable without changing the editor's geometry. */
+#memory-dialog { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-primary); padding: 0; }
+#memory-dialog::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(4px); }
+.memory-container { min-width: min(620px, 90vw); padding: var(--sp-4); }
+.memory-header { align-items: flex-start; display: flex; gap: var(--sp-3); justify-content: space-between; }
+.memory-header h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.memory-header p { color: var(--text-secondary); font-size: 12px; margin: var(--sp-1) 0 0; }
+#memory-output {
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
-  font-size: 12px;
-  border-left: 2px solid transparent;
+  font: 12px/1.5 var(--font-code);
+  margin: var(--sp-4) 0;
+  max-height: 45vh;
+  overflow: auto;
+  padding: var(--sp-3);
+  white-space: pre-wrap;
+}
+.memory-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; }
+.memory-actions button {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: 12px/1 var(--font-ui);
+  padding: var(--sp-1) var(--sp-3);
   transition: background var(--transition-fast), color var(--transition-fast);
 }
-.tree-item:hover { background: var(--surface-hover); color: var(--text-primary); }
-.tree-item.active {
-  background: var(--accent-subtle);
-  color: var(--text-primary);
-  border-left-color: var(--accent);
-}
-.tree-item svg { width: 16px; height: 16px; flex-shrink: 0; }
-.tree-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memory-actions button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.memory-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ── File Tree (P1 definitions live with the Explorer block below) ── */
+.file-tree { list-style: none; padding: var(--sp-1) 0; }
 .tree-section-header {
   padding: var(--sp-2) var(--sp-4);
   font-size: 11px;
@@ -601,6 +742,41 @@ html, body {
   letter-spacing: 0.06em;
   color: var(--text-tertiary);
 }
+
+.search-status {
+  padding: var(--sp-2) 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.search-status.error { color: var(--danger); }
+/* The listbox owns the focus ring; options never take DOM focus — the
+   active option is marked with aria-selected + a visible fill/border so
+   keyboard position is never colour-only or invisible. */
+#search-results:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-md); }
+.search-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.search-result {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.search-result:hover { background: var(--surface-hover); color: var(--text-primary); }
+.search-result[aria-selected="true"] {
+  background: var(--surface-active);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+.search-result-file { color: var(--text-primary); font-size: 12px; }
+.search-result-context { color: var(--text-secondary); font-family: var(--font-code); font-size: 11px; }
+.search-result-line { color: var(--accent); }
 
 /* ── Notifications ── */
 #notifications {
@@ -630,3 +806,200 @@ html, body {
 /* ── Accessibility ── */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* ── Explorer (P1) ─────────────────────────────────────────────── */
+.explorer-view { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.explorer-toolbar {
+  align-items: center;
+  border-bottom: 1px solid var(--border-muted);
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+}
+.explorer-action {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font: 12px/1 var(--font-ui);
+  gap: var(--sp-1);
+  height: 32px;
+  justify-content: center;
+  min-width: 32px;
+  padding: 0 var(--sp-2);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+/* Preview/browser toolbar buttons keep their 28px target (P2-gated surface). */
+.browser-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font: 12px/1 var(--font-ui);
+  gap: var(--sp-1);
+  height: 28px;
+  justify-content: center;
+  min-width: 28px;
+  padding: 0 var(--sp-2);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+.explorer-action svg, .browser-btn svg { flex: 0 0 auto; }
+.explorer-action:hover, .browser-btn:hover:not(.active) { background: var(--surface-hover); color: var(--text-primary); }
+.explorer-action:active, .browser-btn:active { background: var(--surface-active); transform: translateY(1px); }
+.explorer-action:focus-visible, .browser-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.explorer-action .explorer-action-label { font-size: 12px; }
+.explorer-toolbar-spacer { flex: 1; }
+/* ── Explorer Toolbar Layout ── */
+.explorer-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+}
+.explorer-toolbar button { min-width: 0; }
+.explorer-action svg, .browser-btn svg {
+  display: block;
+  flex-shrink: 0;
+  flex-growth: 0;
+  width: 16px;
+  height: 16px;
+}
+.browser-btn.active, .explorer-action.active { background: var(--surface-active); border-color: var(--border); color: var(--accent); }
+
+.file-tree { list-style: none; margin: 0; padding: var(--sp-1) 0; }
+.tree-children { list-style: none; margin: 0; padding: 0 0 0 var(--sp-3); }
+.tree-children-wrap { flex-basis: 100%; }
+.tree-item {
+  align-items: center;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: var(--sp-1);
+  min-height: 28px;
+  padding: 2px var(--sp-2);
+  position: relative;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.tree-item:hover, .tree-item:focus-visible { background: var(--surface-hover); color: var(--text-primary); }
+.tree-item.active { background: var(--accent-subtle); color: var(--text-primary); }
+.tree-item.active::before {
+  background: var(--accent);
+  border-radius: 0 2px 2px 0;
+  content: '';
+  height: 14px;
+  left: 0;
+  position: absolute;
+  width: 2px;
+}
+.tree-chevron { align-items: center; color: var(--text-tertiary); display: inline-flex; flex: 0 0 14px; font-size: 10px; justify-content: center; }
+.tree-chevron-space { flex: 0 0 14px; }
+.tree-item-main { align-items: center; display: inline-flex; flex: 1 1 auto; gap: var(--sp-2); min-width: 0; }
+.tree-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-folder-icon, .tree-file-icon { color: var(--text-secondary); display: inline-flex; flex: 0 0 auto; }
+.tree-item.active .tree-folder-icon, .tree-item.active .tree-file-icon { color: var(--accent); }
+.tree-actions { align-items: center; display: inline-flex; flex: 0 0 auto; gap: 2px; opacity: 0; transition: opacity var(--transition-fast); }
+.tree-item:hover .tree-actions, .tree-item:focus-within .tree-actions { opacity: 1; }
+.tree-action {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  font: 13px/1 var(--font-ui);
+  height: 22px;
+  justify-content: center;
+  min-width: 22px;
+  padding: 0 var(--sp-1);
+}
+.tree-action:hover { background: var(--surface-active); color: var(--text-primary); }
+.tree-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.tree-action.danger:hover { background: var(--error-subtle); color: var(--danger); }
+.tree-delete-confirm { align-items: center; display: inline-flex; flex: 0 0 auto; gap: var(--sp-1); }
+.tree-delete-text { color: var(--error); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tree-empty { color: var(--text-tertiary); font-size: 12px; padding: var(--sp-3); }
+.tree-inline-create { list-style: none; padding: 2px var(--sp-2); }
+.tree-inline-input {
+  background: var(--surface-0);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font: 13px/1.4 var(--font-ui);
+  padding: 3px var(--sp-2);
+  width: 100%;
+}
+.tree-inline-input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-subtle); }
+.rename-input { width: 100%; }
+.file-operation-status {
+  border-top: 1px solid var(--border-muted);
+  color: var(--text-secondary);
+  font-size: 12px;
+  min-height: 28px;
+  padding: var(--sp-2) var(--sp-3);
+}
+.file-operation-status.error { color: var(--danger); }
+
+.search-panel { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+#search-input {
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font: 12px/1.4 var(--font-ui);
+  padding: var(--sp-2) var(--sp-2);
+  width: 100%;
+}
+#search-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-subtle); }
+
+/* ── Responsive (shell + explorer, P1) ───────────────────────────── */
+@media (max-width: 1024px) {
+  :root { --sidebar-width: 220px; --panel-height: 200px; }
+  .notification { width: min(360px, calc(100vw - var(--sp-4))); }
+  /* Laptop: keep the panel from dominating a short viewport. */
+  #panel { max-height: min(45vh, 600px); }
+}
+@media (max-width: 860px) {
+  :root { --sidebar-width: 0px; --panel-height: 180px; }
+  #app { grid-template-columns: var(--activity-bar-width) 1fr; }
+  #sidebar { display: none; }
+  #app.sidebar-open #sidebar { display: flex; left: var(--activity-bar-width); max-width: calc(100vw - var(--activity-bar-width)); position: fixed; top: 0; bottom: var(--status-bar-height); width: min(280px, calc(100vw - var(--activity-bar-width))); z-index: 800; box-shadow: var(--shadow-3); }
+  .split-pane-ratio { --ratio: 0.5; }
+  /* Phase 2 §9 single-surface mode: below 860px the editor and preview no
+     longer sit side by side. Editor is default; the Edit/Preview segmented
+     control in the browser chrome switches the visible surface. CodeMirror
+     re-measures on the switch via SplitController's resize dispatch. */
+  .surface-switch { display: flex; }
+  #editor-preview-split .splitter.vertical { display: none; }
+  #editor-preview-split[data-surface="preview"] #editor-pane { display: none; }
+  #editor-preview-split:not([data-surface="preview"]) #preview-pane { display: none; }
+  #editor-preview-split #editor-pane, #editor-preview-split #preview-pane { flex: 1 1 100% !important; }
+  #panel { max-height: min(50vh, 600px); }
+  /* Status bar: progressively drop the least critical items on narrow
+     widths instead of letting labels overlap (build + cursor kept). */
+  #status-language, #preview-state-status { display: none !important; }
+}
+@media (max-width: 560px) {
+  :root { --panel-height: 160px; }
+  #app { grid-template-columns: var(--activity-bar-width) 1fr; }
+  .browser-url { display: none; }
+  .viewport-group { display: none; }
+  .notification { width: calc(100vw - var(--sp-4)); right: var(--sp-2); }
+  #notifications { left: var(--sp-2); right: var(--sp-2); }
+  .explorer-toolbar { overflow-x: auto; scrollbar-width: none; }
+  .explorer-toolbar::-webkit-scrollbar { display: none; }
+  .tab-unit { max-width: 140px; }
+  .status-insight { max-width: 38vw; }
+  #status-cursor { display: none; }
+}

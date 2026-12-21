@@ -39,6 +39,19 @@ export const productPolicy = {
   replay: {
     maxEvents: 20,
   },
+  memory: {
+    fileHalfLifeMs: 7 * 24 * 60 * 60 * 1_000,
+    maxFiles: 50,
+    maxCommands: 30,
+  },
+  intelligence: {
+    minBundleGrowthPercent: 20,
+    minBuildTimeGrowthPercent: 20,
+    maxVisibleInsights: 1,
+  },
+  tuc: {
+    maxSamples: 50,
+  },
   animation: {
     hoverMs: 100,
     toastEnterMs: 200,
@@ -56,5 +69,10 @@ export const productPolicy = {
   },
   diagnostics: {
     maxRecords: 5_000,
+  },
+  autoSave: {
+    debounceMs: 2_000,
+    maxRetries: 2,
+    retryDelayMs: 1_000,
   },
 } as const;

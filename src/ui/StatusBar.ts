@@ -16,15 +16,32 @@ export class StatusBar {
     _editor: EditorController,
     flow?: FlowEngine
   ) {
-    const branchEl = document.getElementById('branch-name')!;
     const buildText = document.getElementById('build-text')!;
     const buildDot = document.querySelector('#status-build .status-dot') as HTMLElement;
     const previewStateEl = document.getElementById('preview-state-status');
 
-    document.querySelectorAll('.panel-tab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const panelName = (tab as HTMLElement).dataset.panel;
+    document.querySelectorAll('.panel-tab').forEach((tab, index, all) => {
+      const el = tab as HTMLElement;
+      el.setAttribute('role', 'tab');
+      el.tabIndex = index === 0 ? 0 : -1;
+      el.addEventListener('click', () => {
+        const panelName = el.dataset.panel;
         if (panelName) store.getState().setPanelTab(panelName as PanelTab);
+      });
+      el.addEventListener('keydown', (e) => {
+        const key = (e as KeyboardEvent).key;
+        if (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'Home' && key !== 'End') return;
+        (e as KeyboardEvent).preventDefault();
+        const tabs = [...all] as HTMLElement[];
+        const idx = tabs.indexOf(el);
+        let target: HTMLElement;
+        if (key === 'ArrowRight') target = tabs[(idx + 1) % tabs.length];
+        else if (key === 'ArrowLeft') target = tabs[(idx - 1 + tabs.length) % tabs.length];
+        else if (key === 'Home') target = tabs[0];
+        else target = tabs[tabs.length - 1];
+        const name = target.dataset.panel;
+        if (name) store.getState().setPanelTab(name as PanelTab);
+        target.focus({ preventScroll: true });
       });
     });
 
@@ -33,6 +50,7 @@ export class StatusBar {
     });
 
     document.querySelectorAll('.viewport-btn').forEach((btn) => {
+      (btn as HTMLElement).setAttribute('aria-pressed', 'false');
       btn.addEventListener('click', () => {
         const vp = (btn as HTMLElement).dataset.viewport;
         if (vp) store.getState().setPreviewViewport(vp as 'desktop' | 'tablet' | 'mobile');
@@ -43,10 +61,9 @@ export class StatusBar {
     const render = () => {
       const s = store.getState();
 
-      branchEl.textContent = s.branch;
-
+      // A3/P0: Git branch display removed — no fabricated or false branch identity.
       buildDot.className =
-        'status-dot ' +
+      'status-dot ' +
         (s.buildState === 'ready'
           ? 'ready'
           : s.buildState === 'compiling'
@@ -64,9 +81,10 @@ export class StatusBar {
       }
 
       if (previewStateEl) {
+        previewStateEl.dataset.previewMode = s.previewMode;
         if (s.previewMode === 'last_working') {
           previewStateEl.textContent = IdentityVoice.previewStateLabel('last_working');
-          previewStateEl.style.display = '';
+          previewStateEl.style.display = ''; // CSS owns narrow-viewport hiding
         } else if (s.previewMode === 'current') {
           previewStateEl.style.display = 'none';
         } else {
@@ -74,14 +92,41 @@ export class StatusBar {
         }
       }
 
+      const insightEl = document.getElementById('project-insight-status');
+      const insightMessage = insightEl?.querySelector('[data-insight-message]');
+      if (insightEl) {
+        const hasInsight = Boolean(s.projectInsight);
+        insightEl.hidden = !hasInsight;
+        insightEl.style.display = hasInsight ? 'flex' : 'none';
+        insightEl.setAttribute('aria-hidden', String(!hasInsight));
+        if (insightMessage) {
+          insightMessage.textContent = s.projectInsight
+            ? `${s.projectInsight.message} ${s.projectInsight.context}`
+            : '';
+        }
+        const dismiss = document.getElementById('project-insight-dismiss');
+        if (dismiss) dismiss.tabIndex = hasInsight ? 0 : -1;
+      }
+
       document.querySelectorAll('.panel-tab').forEach((tab) => {
         const el = tab as HTMLElement;
-        el.classList.toggle('active', el.dataset.panel === s.panelTab);
+        const active = el.dataset.panel === s.panelTab;
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-selected', String(active));
+        el.tabIndex = active ? 0 : -1;
       });
       document.querySelectorAll('.panel-view').forEach((view) => {
         const el = view as HTMLElement;
         el.classList.toggle('active', el.id === `panel-${s.panelTab}`);
       });
+
+      const saveStatus = document.getElementById('save-status');
+      if (saveStatus) {
+        const labels = { idle: '', saving: 'Saving…', saved: 'Saved', failed: `Save failed${s.lastSaveError ? `: ${s.lastSaveError}` : ''}` };
+        saveStatus.textContent = labels[s.savingState];
+        saveStatus.setAttribute('data-state', s.savingState);
+        saveStatus.hidden = s.savingState === 'idle';
+      }
 
       const problemsCount = document.getElementById('problems-count');
       if (problemsCount) {
@@ -91,10 +136,10 @@ export class StatusBar {
       }
 
       document.querySelectorAll('.viewport-btn').forEach((btn) => {
-        (btn as HTMLElement).classList.toggle(
-          'active',
-          (btn as HTMLElement).dataset.viewport === s.previewViewport
-        );
+        const el = btn as HTMLElement;
+        const active = el.dataset.viewport === s.previewViewport;
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', String(active));
       });
       const frame = document.getElementById('preview-frame') as HTMLIFrameElement;
       if (frame) {
@@ -103,6 +148,10 @@ export class StatusBar {
         frame.style.margin = s.previewViewport === 'desktop' ? '0' : '0 auto';
       }
     };
+
+    document.getElementById('project-insight-dismiss')?.addEventListener('click', () => {
+      store.getState().dismissProjectInsight();
+    });
 
     this.storeUnsubscribe = store.subscribe(render);
     this.flowUnsubscribe = flow?.subscribe(render) ?? null;

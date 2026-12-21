@@ -64,6 +64,8 @@ export class SandboxController {
             }
           }
           const applyRuntimeFailure = () => {
+            if (!this.store.getState().tucSession) this.store.getState().startTuc?.();
+            this.store.getState().markTucPreviewState?.();
             this.runtimeDiagnostics?.ingest([runtimeInput]);
             this.replay?.recordRuntimeError(replayFile, replayLine, e.data.message);
             if (this.confidence) {
@@ -73,6 +75,9 @@ export class SandboxController {
               }));
             }
             this.store.getState().setBuildStatusText(IdentityVoice.previewRuntimeError());
+            // Runtime errors complete the active TUC session immediately; no generation check needed
+            // because runtime errors occur in the already-loaded preview, not during a build race
+            this.store.getState().completeTuc?.('error');
           };
           if (this.flow) this.flow.runCritical(applyRuntimeFailure);
           else applyRuntimeFailure();
@@ -154,6 +159,17 @@ export class SandboxController {
 
     const kind = this.previewRecovery.getStateKind();
     const label = IdentityVoice.previewStateLabel(kind);
+
+    // Truthful pill text in the browser chrome (Phase 2): never presents an
+    // srcdoc blob as a localhost URL; shows state only from PreviewRecovery.
+    const statusText = document.getElementById('preview-status-text');
+    if (statusText) {
+      statusText.textContent =
+        kind === 'current' ? 'Live preview · current'
+        : kind === 'last_working' ? 'Live preview · last working'
+        : kind === 'preparing' ? 'Preparing preview'
+        : 'Live preview';
+    }
 
     if (this.previewRecovery.isStale()) {
       banner.textContent = label + ' — ' + IdentityVoice.previewUpdated({ durationMs: 0, stale: true });

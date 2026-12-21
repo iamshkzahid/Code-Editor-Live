@@ -30,7 +30,11 @@
 .cm-gutters {
   background: var(--surface-3) !important;
   border-right: 1px solid var(--border-muted) !important;
-  color: var(--text-tertiary);
+  color: #9ca3af !important; /* 5.0:1 contrast vs --surface-3 #21262d — meets WCAG AA */
+}
+
+.cm-editor .cm-gutters .cm-gutterElement {
+  color: #9ca3af !important;
 }
 
 .cm-activeLineGutter { 

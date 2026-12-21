@@ -14,6 +14,7 @@ import './styles/scrollbar.css';
 import { store } from './store/index';
 import { VFSController } from './vfs/VFSController';
 import { EditorController } from './editor/EditorController';
+import { AutoSaveController } from './editor/AutoSaveController';
 import { SplitController } from './ui/SplitController';
 import { ActivityBar } from './ui/ActivityBar';
 import { TabController } from './ui/TabController';
@@ -21,6 +22,7 @@ import { StatusBar } from './ui/StatusBar';
 import { ConsoleController } from './console/ConsoleController';
 import { FileExplorer } from './explorer/FileExplorer';
 import { CommandPalette } from './ui/CommandPalette';
+import { WorkspaceSearchController } from './search/WorkspaceSearchController';
 import { SandboxController } from './sandbox/SandboxController';
 import { BuildController } from './build/BuildController';
 import { LifecycleManager, attachBootGatedBuildListener } from './core/LifecycleManager';
@@ -32,6 +34,7 @@ import { ConfidenceEngine } from './product/ConfidenceEngine';
 import { DebugReplay } from './product/DebugReplay';
 import { ConfidencePanel } from './console/ConfidencePanel';
 import { ReplayPanel } from './console/ReplayPanel';
+import { NotificationManager } from './ui/NotificationManager';
 
 // ── Boot ──
 
@@ -56,21 +59,31 @@ async function boot(): Promise<void> {
   // 3. Initialize Editor
   const cmHost = document.getElementById('cm-host')!;
   const editor = new EditorController(cmHost, store);
+  const autoSave = new AutoSaveController(store, editor, vfs);
+  lifecycle.registerCleanup('auto-save', () => autoSave.dispose());
 
   // 4. Initialize UI Controllers
-  const tabController = new TabController(store, editor);
-  const fileExplorer = new FileExplorer(vfs, store, tabController);
+  const tabController = new TabController(store, editor, vfs);
+  const fileExplorer = new FileExplorer(vfs, store, tabController, editor);
   const activityBar = new ActivityBar(store);
   const splitController = new SplitController(store);
   const statusBar = new StatusBar(store, editor, flow);
   lifecycle.registerCleanup('status-bar', () => statusBar.dispose());
   const consoleController = new ConsoleController(store);
-  const commandPalette = new CommandPalette(store, vfs, tabController);
+  const commandPalette = new CommandPalette(store, vfs, tabController, editor);
+  const workspaceSearch = new WorkspaceSearchController(vfs, tabController, editor);
 
   // 5. Initialize Build pipeline (Phase 5A)
   const previewFrame = document.getElementById('preview-frame') as HTMLIFrameElement;
   const sandbox = new SandboxController(previewFrame, store, consoleController);
-  const buildController = new BuildController(store, vfs, sandbox, boundary, { flow, confidence, replay });
+  // Toasts mount on the #notifications live region; never steal focus/panels.
+  const notificationsEl = document.getElementById('notifications');
+  const notifier = notificationsEl ? new NotificationManager(notificationsEl) : null;
+  if (notifier) lifecycle.registerCleanup('notifications', () => notifier.dispose());
+  const buildController = new BuildController(store, vfs, sandbox, boundary, {
+    flow, confidence, replay,
+    notify: notifier ? (n) => { notifier.show(n); } : undefined,
+  });
   sandbox.attachReplay(replay);
   sandbox.attachConfidenceEngine(confidence);
   sandbox.attachFlow(flow);
@@ -78,6 +91,8 @@ async function boot(): Promise<void> {
   lifecycle.registerCleanup('sandbox', () => sandbox.dispose());
 
   const problemsRoot = document.getElementById('problems-panel-root')!;
+  // A3: Git is contained (unavailable). GitController/GitView are preserved
+  // in src/git/ for Phase 5F Slice C; boot must not instantiate them.
   const problemsPanel = new ProblemsPanel(
     problemsRoot,
     buildController.getDiagnosticEngine(),
@@ -114,6 +129,11 @@ async function boot(): Promise<void> {
 
   boundary.onError(({ subsystem, error }) => {
     console.error(`[Platform] ${subsystem} failed`, error);
+    notifier?.show({
+      title: 'Something went wrong',
+      message: `${subsystem} subsystem failed. Your preview keeps the last working version.`,
+      type: 'warning',
+    });
   });
 
   const enableAutomaticBuilds = attachBootGatedBuildListener(
@@ -139,6 +159,7 @@ async function boot(): Promise<void> {
   }
 
   // 9. Initial build
+  store.getState().startTuc();
   await buildController.runBuild();
   enableAutomaticBuilds();
 
@@ -147,15 +168,23 @@ async function boot(): Promise<void> {
 
   // 11. Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    // Ignore IME composition and key-repeat; mod uses metaKey (macOS) or ctrlKey (Win/Linux).
+    if (e.isComposing || e.repeat) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.shiftKey && e.key === 'p') { e.preventDefault(); commandPalette.toggle(); }
     if (mod && e.key === 'p' && !e.shiftKey) { e.preventDefault(); commandPalette.toggleQuickOpen(); }
+    if (mod && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+      e.preventDefault();
+      store.getState().setActiveView('search');
+      workspaceSearch.reveal();
+    }
     if (mod && e.key === 's') {
       e.preventDefault();
-      tabController.saveActive(vfs);
+      autoSave.flush();
     }
     if (mod && e.key === 'b') { e.preventDefault(); store.getState().toggleSidebar(); }
     if (mod && e.key === 'j') { e.preventDefault(); store.getState().togglePanel(); }
+    if (mod && !e.shiftKey && (e.key === 'g' || e.key === 'G')) { e.preventDefault(); commandPalette.goToLine(); }
   });
 
   // 12. Show app, hide loader

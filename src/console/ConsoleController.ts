@@ -3,6 +3,7 @@
  * Structured console output with severity badges.
  */
 import type { IDEStore, ConsoleEntry } from '../store/index';
+import { IdentityVoice } from '../product/IdentityVoice';
 
 export class ConsoleController {
   private store: { getState: () => IDEStore; subscribe: (fn: () => void) => () => void };
@@ -35,6 +36,11 @@ export class ConsoleController {
 
   private render(): void {
     const logs = this.store.getState().consoleLogs;
+    if (logs.length === 0) {
+      // Restrained empty state (Phase 2 P2-C) — no invented messages.
+      this.output.innerHTML = `<p class="console-empty">${IdentityVoice.emptyState('console')}</p>`;
+      return;
+    }
     this.output.innerHTML = logs.map((entry) => {
       const time = new Date(entry.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const loc = entry.source ? ` <span style="color:var(--text-tertiary)">${entry.source}${entry.line ? ':' + entry.line : ''}</span>` : '';

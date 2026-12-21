@@ -99,7 +99,7 @@ export class PreviewRecovery implements IDisposable {
 
     if (userHtml) {
       const bodyMatch = userHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-      if (bodyMatch) bodyContent = bodyMatch[1];
+      if (bodyMatch) bodyContent = bodyMatch[1].replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '');
 
       const headMatch = userHtml.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
       if (headMatch) {

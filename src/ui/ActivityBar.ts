@@ -11,7 +11,8 @@ export class ActivityBar {
     // Click handlers for view switching
     bar.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('.activity-btn') as HTMLElement | null;
-      if (!btn || btn.id === 'settings-btn') return;
+      if (!btn) return;
+      if ((btn as HTMLButtonElement).disabled) return; // A3: disabled Git entry is inert
       const view = btn.dataset.view as SidebarView | undefined;
       if (!view) return;
 
@@ -58,9 +59,5 @@ export class ActivityBar {
       });
     });
 
-    // Settings button
-    document.getElementById('settings-btn')?.addEventListener('click', () => {
-      // TODO: Open settings modal
-    });
   }
 }

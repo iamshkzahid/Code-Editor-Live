@@ -9,6 +9,7 @@ export interface ExplainedDiagnostic {
   explanation: string;
   whyShowing: string;
   nextAction: NextAction;
+  recoverySteps: string[];
   confidence: ExplanationConfidence;
   technicalMessage: string;
   code?: string;
@@ -24,6 +25,7 @@ interface PatternRule {
   confidence: ExplanationConfidence;
   headline: (msg: string) => string;
   explanation: (msg: string) => string;
+  recoverySteps: (msg: string) => string[];
 }
 
 const PATTERNS: PatternRule[] = [
@@ -37,6 +39,15 @@ const PATTERNS: PatternRule[] = [
     },
     explanation: () =>
       'The parser became confused later in the file. The missing bracket may be closer to the earlier opening expression.',
+    recoverySteps: (m) => {
+      const bracket = /[\}\)\]]/.test(m) ? m.match(/["']([\}\)\]])["']/)?.[1] : undefined;
+      const expected = bracket ?? ')';
+      return [
+        `Press “Open” above to jump to the reported location.`,
+        `Looking back from there, find the opening bracket that has no matching “${expected}” — start with the nearest unmatched opener above the error.`,
+        `Add the missing “${expected}” at the end of that expression, then save to rebuild.`,
+      ];
+    },
   },
   {
     test: (m) => /unexpected token/i.test(m),
@@ -44,6 +55,11 @@ const PATTERNS: PatternRule[] = [
     headline: () => 'The compiler found unexpected syntax here.',
     explanation: () =>
       'Based on available evidence, a symbol or punctuation may be missing or misplaced near this location.',
+    recoverySteps: () => [
+      'Press “Open” above to jump to the reported location.',
+      'Look at the text immediately before the highlighted spot for a missing comma, closing bracket, or stray character.',
+      'Fix the punctuation there, then save to rebuild.',
+    ],
   },
   {
     test: (m) => /expected .+ but found/i.test(m) || /expected "\)"|expected '\)'/i.test(m),
@@ -54,6 +70,21 @@ const PATTERNS: PatternRule[] = [
     },
     explanation: () =>
       'Based on available evidence, an opening bracket or parenthesis may not have been closed before this point.',
+    recoverySteps: (m) => {
+      const expected = m.match(/expected\s+["']?([^\s"']+)["']?/i)?.[1];
+      if (expected) {
+        return [
+          'Press “Open” above to jump to the reported location.',
+          `The parser expected “${expected}” here — look back at the matching opening bracket above and check whether it was closed too early or never.`,
+          `Add the missing “${expected}”, then save to rebuild.`,
+        ];
+      }
+      return [
+        'Press “Open” above to jump to the reported location.',
+        'Look back at the nearest unmatched opening bracket above the error.',
+        'Add the missing closing bracket, then save to rebuild.',
+      ];
+    },
   },
   {
     test: (m) => /unterminated|unclosed/i.test(m),
@@ -61,6 +92,11 @@ const PATTERNS: PatternRule[] = [
     headline: () => 'This may be related to an unmatched bracket or quote.',
     explanation: () =>
       'The compiler reported an unterminated construct. The actual mismatch may be earlier in the file.',
+    recoverySteps: () => [
+      'Press “Open” above to jump to the reported location.',
+      'Scan that line (and the one before it) for an opening quote or backtick with no closing partner on the same line.',
+      'Add the missing closing quote, then save to rebuild.',
+    ],
   },
   {
     test: (m) => /could not resolve|cannot find module|file not found/i.test(m),
@@ -73,18 +109,42 @@ const PATTERNS: PatternRule[] = [
     },
     explanation: () =>
       'Check that the import path is correct and the file exists in your project.',
+    recoverySteps: (m) => {
+      const mod = m.match(/["']([^"']+)["']/)?.[1];
+      const target = mod ? `“${mod}”` : 'this import';
+      return [
+        'Press “Open” above to jump to the import statement.',
+        `Check the spelling and path of ${target} against the Explorer — note the file extension must match what is actually on disk.`,
+        'Correct the import path (or create the missing file), then save to rebuild.',
+      ];
+    },
   },
   {
-    test: (m) => /has no exported|missing export|export named/i.test(m),
+    test: (m) => /has no exported|missing export|export named|no matching export/i.test(m),
     confidence: 'high',
     headline: (m) => {
-      const ex = m.match(/export(?:ed)?\s+(?:member\s+)?['"]?(\w+)['"]?/i);
+      const ex =
+        m.match(/for import\s+["']?(\w+)["']?/i) ??
+        m.match(/export(?:ed)?\s+(?:member\s+)?['"]?(\w+)['"]?/i);
       return ex
         ? `The export "${ex[1]}" is missing from this module.`
         : 'A named export appears to be missing.';
     },
     explanation: () =>
       'The importing file expects a symbol that this module does not export.',
+    recoverySteps: (m) => {
+      const ex =
+        m.match(/for import\s+["']?(\w+)["']?/i) ??
+        m.match(/export(?:ed)?\s+(?:member\s+)?["']?(\w+)["']?/i);
+      const symbol = ex?.[1];
+      return [
+        'Press “Open” above to jump to the import statement.',
+        symbol
+          ? `Open the module it imports from and confirm it actually exports “${symbol}” (watch for a renamed or mistyped export).`
+          : 'Open the module it imports from and confirm the imported name is actually exported there.',
+        'Fix the import name (or add the missing export), then save to rebuild.',
+      ];
+    },
   },
   {
     test: (m) =>
@@ -95,6 +155,11 @@ const PATTERNS: PatternRule[] = [
     headline: () => 'Something may be undefined when this line runs.',
     explanation: () =>
       'Based on available evidence, a value was used before it was defined or returned from a function.',
+    recoverySteps: () => [
+      'Press “Open” above to jump to the line that failed.',
+      'Trace the value backwards: check whether it can be undefined/null on this path (a fetch that has not resolved, a find() with no match, an optional prop).',
+      'Guard the access (optional chaining or an explicit check) or fix where the value is produced, then save to rebuild.',
+    ],
   },
   {
     test: (m) => /parse error|syntax error/i.test(m),
@@ -102,6 +167,11 @@ const PATTERNS: PatternRule[] = [
     headline: () => 'The compiler reported a syntax error.',
     explanation: () =>
       'The exact cause may be nearby. Review the lines above this location for missing punctuation.',
+    recoverySteps: () => [
+      'Press “Open” above to jump to the reported location.',
+      'Review the lines just above it — syntax errors are usually missing punctuation on a nearby line, not at the exact spot reported.',
+      'Fix the punctuation, then save to rebuild.',
+    ],
   },
 ];
 
@@ -117,7 +187,7 @@ function whyShowingFor(record: DiagnosticRecord): string {
   }
 }
 
-function genericExplanation(record: DiagnosticRecord): Pick<ExplainedDiagnostic, 'headline' | 'explanation' | 'confidence'> {
+function genericExplanation(record: DiagnosticRecord): Pick<ExplainedDiagnostic, 'headline' | 'explanation' | 'confidence' | 'recoverySteps'> {
   return {
     headline: IdentityVoice.explain({
       headline: 'Review this compiler message',
@@ -127,6 +197,11 @@ function genericExplanation(record: DiagnosticRecord): Pick<ExplainedDiagnostic,
     explanation:
       'Based on available evidence, this may need a closer look at the reported location and nearby code.',
     confidence: 'low',
+    recoverySteps: [
+      'Press “Open” above to jump to the reported location.',
+      'Read the technical detail below for the exact compiler wording, then compare it with the surrounding code.',
+      'Make the smallest likely correction, save, and check whether this problem clears.',
+    ],
   };
 }
 
@@ -151,6 +226,7 @@ export function explainDiagnostic(record: DiagnosticRecord): ExplainedDiagnostic
         explanation: pattern.explanation(msg),
         whyShowing,
         nextAction,
+        recoverySteps: pattern.recoverySteps(msg),
         confidence: pattern.confidence,
         technicalMessage: record.technicalMessage,
         code: record.code,
