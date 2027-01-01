@@ -10,6 +10,8 @@ export class TabController {
   private store: { getState: () => IDEStore; subscribe: (fn: () => void) => () => void };
   private editor: EditorController;
   private tabBar: HTMLElement;
+  private vfs: VFSController | null = null;
+  private loadGeneration = 0;
 
   constructor(
     store: { getState: () => IDEStore; subscribe: (fn: () => void) => () => void },
@@ -31,7 +33,7 @@ export class TabController {
 
       // Close button
       if ((e.target as HTMLElement).closest('.tab-close')) {
-        this.store.getState().closeTab(id);
+        this.closeTab(id);
         return;
       }
 
@@ -43,11 +45,12 @@ export class TabController {
     this.tabBar.addEventListener('auxclick', (e) => {
       if (e.button !== 1) return;
       const tab = (e.target as HTMLElement).closest('.tab') as HTMLElement | null;
-      if (tab?.dataset.id) this.store.getState().closeTab(tab.dataset.id);
+      if (tab?.dataset.id) this.closeTab(tab.dataset.id);
     });
   }
 
   async openFile(filepath: string, vfs: VFSController): Promise<void> {
+    this.vfs = vfs;
     const filename = filepath.split('/').pop() ?? filepath;
     const ext = filepath.split('.').pop()?.toLowerCase() ?? '';
     const langMap: Record<string, string> = {
@@ -65,10 +68,7 @@ export class TabController {
 
     this.store.getState().openTab(tab);
 
-    // Load file content and open in editor
-    const content = await vfs.readFile(filepath);
-    this.editor.openFile(filepath, content);
-    this.updateBreadcrumbs(filepath);
+    await this.showTab(tab);
   }
 
   switchToTab(id: string): void {
@@ -76,17 +76,52 @@ export class TabController {
     const tab = state.openTabs.find((t) => t.id === id);
     if (!tab) return;
     state.setActiveTab(id);
-    // Re-open file in editor (state is cached)
-    this.editor.openFile(tab.filepath, ''); // Content comes from cache
-    this.updateBreadcrumbs(tab.filepath);
+    void this.showTab(tab).catch((error) => console.error('Unable to open tab', error));
+  }
+
+  private closeTab(id: string): void {
+    const wasActive = this.store.getState().activeTabId === id;
+    this.store.getState().closeTab(id);
+    if (!wasActive) return;
+
+    const nextId = this.store.getState().activeTabId;
+    if (nextId) {
+      this.switchToTab(nextId);
+    } else {
+      ++this.loadGeneration;
+      this.editor.clearFile();
+      this.updateBreadcrumbs('');
+    }
+  }
+
+  private async showTab(tab: TabState): Promise<void> {
+    const generation = ++this.loadGeneration;
+    const { filepath } = tab;
+
+    // Restore a cached buffer synchronously to preserve unsaved edits.
+    if (this.editor.hasFileState(filepath)) {
+      this.editor.openFile(filepath, '');
+      this.updateBreadcrumbs(filepath);
+      return;
+    }
+
+    // A restored workspace tab may not yet have a cached editor state.
+    // Don't leave another file's buffer visible while its content is loading.
+    this.editor.clearFile();
+    this.updateBreadcrumbs('');
+    if (!this.vfs) return;
+    const content = await this.vfs.readFile(filepath);
+    if (generation !== this.loadGeneration || this.store.getState().activeTabId !== tab.id) return;
+    this.editor.openFile(filepath, content);
+    this.updateBreadcrumbs(filepath);
   }
 
   async saveActive(vfs: VFSController): Promise<void> {
     const state = this.store.getState();
     if (!state.activeTabId) return;
-    const content = this.editor.getContent();
     const tab = state.openTabs.find((t) => t.id === state.activeTabId);
-    if (!tab) return;
+    if (!tab || this.editor.getCurrentFile() !== tab.filepath) return;
+    const content = this.editor.getContent();
     await vfs.writeFile(tab.filepath, content);
     state.markTabDirty(tab.id, false);
   }

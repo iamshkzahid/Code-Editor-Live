@@ -198,6 +198,25 @@ export class EditorController {
     if (langEl) langEl.textContent = langName;
   }
 
+  hasFileState(filepath: string): boolean {
+    return this.currentFile === filepath || this.fileStates.has(filepath);
+  }
+
+  clearFile(): void {
+    this.saveCurrentState();
+    this.currentFile = null;
+    this.view.setState(EditorState.create({
+      doc: '',
+      extensions: [
+        ...this.buildExtensions(),
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+      ],
+    }));
+    const langEl = document.getElementById('lang-text');
+    if (langEl) langEl.textContent = 'Plain Text';
+  }
+
   getContent(): string {
     return this.view.state.doc.toString();
   }
